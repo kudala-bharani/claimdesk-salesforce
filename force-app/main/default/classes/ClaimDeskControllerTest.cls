@@ -19,6 +19,18 @@ private class ClaimDeskControllerTest {
         );
     }
 
+    private static Map<String, Object> firstPage() {
+        return ClaimDeskController.listClaims('', 'All', false, false, null, null);
+    }
+
+    private static List<Claim__c> claims(Map<String, Object> response) {
+        return (List<Claim__c>) response.get('records');
+    }
+
+    private static Map<String, Integer> tabCounts(Map<String, Object> response) {
+        return (Map<String, Integer>) response.get('counts');
+    }
+
     private static void reject(Id claimId, String nextStatus, String note, Integer version, String code) {
         try {
             ClaimDeskController.transition(claimId, nextStatus, note, version);
@@ -35,7 +47,7 @@ private class ClaimDeskControllerTest {
         urgent.Status__c = null;
         insert new List<Claim__c>{urgent, sample('DUE-STANDARD')};
 
-        List<Claim__c> visible = ClaimDeskController.listClaims();
+        List<Claim__c> visible = claims(firstPage());
         Assert.areEqual(2, visible.size());
         for (Claim__c row : visible) {
             Integer days = row.Priority__c == 'High' ? 1 : 3;
@@ -105,7 +117,7 @@ private class ClaimDeskControllerTest {
         // A reviewer must see changes to the underlying details, too.
         update new Claim__c(Id = row.Id, Amount__c = 67);
         reject(row.Id, 'Resolved', REVIEW_NOTE, 1, 'CONFLICT');
-        Claim__c current = ClaimDeskController.listClaims()[0];
+        Claim__c current = claims(firstPage())[0];
         Assert.areEqual('In Review', current.Status__c);
         Assert.areEqual(2, current.Version__c.intValue());
         Assert.areEqual(1, ClaimDeskController.getHistory(row.Id).size());
@@ -176,8 +188,150 @@ private class ClaimDeskControllerTest {
         Test.stopTest();
         Assert.areEqual(200, [SELECT COUNT() FROM Claim_Review__c WHERE Version__c = 1]);
         Assert.areEqual(200, [SELECT COUNT() FROM Claim__c WHERE Status__c = 'In Review']);
-        insert sample('OVER-LIMIT');
-        Assert.areEqual(200, ClaimDeskController.listClaims().size());
+
+    }
+
+    @IsTest
+    static void pagesPastTwoHundredWithoutSkipsOrDuplicates() {
+        // The oldest claim must be discoverable even after 200 newer inserts.
+        Claim__c original = sample('EARLIEST');
+        insert original;
+        List<Claim__c> newer = new List<Claim__c>();
+        for (Integer i = 0; i < 200; i++) {
+            newer.add(sample('LATER-' + i));
+        }
+        newer[199].Priority__c = 'High';
+        insert newer;
+        List<Claim__c> expected = [
+            SELECT Id FROM Claim__c ORDER BY Review_Due__c ASC NULLS LAST, Id ASC
+        ];
+        Assert.areEqual(newer[199].Id, expected[0].Id);
+        Test.startTest();
+        Integer seen = 0;
+        String token;
+        for (Integer i = 0; i < 34; i++) {
+            Map<String, Object> result = ClaimDeskController.listClaims(null, 'All', false, false, token, null);
+            Assert.areEqual(201, tabCounts(result).get('All'));
+            Assert.areEqual(i == 33 ? 3 : 6, claims(result).size());
+            for (Claim__c entry : claims(result)) {
+                Assert.areEqual(expected[seen].Id, entry.Id);
+                seen++;
+            }
+            token = (String) result.get('nextCursor');
+            Assert.areEqual(i == 33, token == null);
+        }
+        Assert.areEqual(201, seen);
+        Assert.areEqual(201, ClaimDeskController.getStats().get('open'));
+        List<Claim__c> match = claims(ClaimDeskController.listClaims(
+            ' earliest ', 'New', false, false, null, null
+        ));
+        Assert.areEqual(1, match.size());
+        Assert.areEqual(original.Id, match[0].Id);
+        Test.stopTest();
+    }
+
+    @IsTest
+    static void appliesQueueFiltersBeforeCountingAndReturnsOffPageDrafts() {
+        Claim__c active = sample('ACTIVE-001');
+        active.Priority__c = 'High';
+        active.Member__c = 'Sample O\'Neil';
+        Claim__c other = sample('OTHER-002');
+        other.Priority__c = 'High';
+        other.Provider__c = 'O\'Neil Clinic';
+        Claim__c standard = sample('STANDARD-003');
+        standard.Service__c = 'O\'Neil 25%_Demo';
+        insert new List<Claim__c>{active, other, standard};
+        ClaimDeskController.transition(active.Id, 'In Review', REVIEW_NOTE, 0);
+        ClaimDeskController.transition(standard.Id, 'In Review', REVIEW_NOTE, 0);
+        ClaimDeskController.transition(standard.Id, 'Needs Information', REVIEW_NOTE, 1);
+
+        Map<String, Object> result = ClaimDeskController.listClaims(
+            'O\'Neil', 'New', true, false, null, new List<Id>{active.Id, standard.Id}
+        );
+        Assert.areEqual(new Map<String, Integer>{
+            'All' => 2, 'New' => 1, 'In Review' => 1, 'Needs Information' => 0, 'Resolved' => 0
+        }, tabCounts(result));
+        Assert.areEqual(1, claims(result).size());
+        Assert.areEqual(other.Id, claims(result)[0].Id);
+        Map<String, Integer> versions = (Map<String, Integer>) result.get('draftVersions');
+        Assert.areEqual(1, versions.get(String.valueOf(active.Id)));
+        Assert.areEqual(2, versions.get(String.valueOf(standard.Id)));
+        Assert.isNull(result.get('nextCursor'));
+        for (String literal : new List<String>{'%', '_', '25%_Demo'}) {
+            List<Claim__c> rows = claims(ClaimDeskController.listClaims(literal, null, false, false, null, null));
+            Assert.areEqual(1, rows.size());
+            Assert.areEqual(standard.Id, rows[0].Id);
+        }
+        Assert.areEqual(1, tabCounts(firstPage()).get('Needs Information'));
+        String generatedName = claims(result)[0].Name;
+        Assert.areEqual(1, claims(ClaimDeskController.listClaims(
+            generatedName, null, false, false, null, null
+        )).size());
+    }
+
+    @IsTest
+    static void reportsOpenOverdueAndHistoricalEscalations() {
+        Assert.areEqual(0, ClaimDeskController.getStats().get('open'));
+        Claim__c late = sample('LATE');
+        Claim__c dueToday = sample('TODAY');
+        Claim__c closed = sample('CLOSED');
+        closed.Priority__c = 'High';
+        insert new List<Claim__c>{late, dueToday, closed};
+        Date yesterday = Date.today().addDays(-1);
+        update new List<Claim__c>{
+            new Claim__c(Id = late.Id, Review_Due__c = yesterday, Escalated__c = true),
+            new Claim__c(Id = dueToday.Id, Review_Due__c = Date.today()),
+            new Claim__c(Id = closed.Id, Review_Due__c = yesterday, Escalated__c = true)
+        };
+        ClaimDeskController.transition(closed.Id, 'In Review', REVIEW_NOTE, 1);
+        Claim__c updated = ClaimDeskController.transition(closed.Id, 'Resolved', REVIEW_NOTE, 2);
+        Assert.isTrue(updated.Escalated__c);
+        Assert.areEqual(new Map<String, Integer>{
+            'open' => 2, 'overdue' => 1, 'escalated' => 1, 'resolved' => 1
+        }, ClaimDeskController.getStats());
+
+        Map<String, Object> filtered = ClaimDeskController.listClaims(null, 'Resolved', false, true, null, null);
+        Assert.areEqual(2, tabCounts(filtered).get('All'));
+        Assert.areEqual(1, claims(filtered).size());
+        Assert.areEqual(closed.Id, claims(filtered)[0].Id);
+        Assert.isTrue(claims(filtered)[0].Escalated__c);
+        Assert.areEqual(1, tabCounts(ClaimDeskController.listClaims(
+            '', 'All', true, true, null, null
+        )).get('All'));
+    }
+
+    @IsTest
+    static void paginatesNullDatesAndRejectsUnknownInputs() {
+        List<Claim__c> rows = new List<Claim__c>();
+        for (Integer i = 0; i < 8; i++) {
+            rows.add(sample('EMPTY-DATE-' + i));
+        }
+        insert rows;
+        List<Claim__c> patches = new List<Claim__c>();
+        for (Integer i = 1; i < rows.size(); i++) {
+            patches.add(new Claim__c(Id = rows[i].Id, Review_Due__c = null));
+        }
+        update patches;
+        Map<String, Object> result = firstPage();
+        Assert.areEqual(rows[0].Id, claims(result)[0].Id);
+        String token = (String) result.get('nextCursor');
+        List<Claim__c> tail = claims(ClaimDeskController.listClaims(null, null, null, null, token, null));
+        Assert.areEqual(2, tail.size());
+        Assert.isNull(tail[0].Review_Due__c);
+        try {
+            ClaimDeskController.listClaims('', 'Unsupported', false, false, null, null);
+            Assert.fail('Unexpected status accepted.');
+        } catch (AuraHandledException problem) {
+            Assert.isTrue(problem.getMessage().startsWith('INVALID:'));
+        }
+        for (String malformed : new List<String>{'not base64', 'a'.repeat(65), 'YWJj'}) {
+            try {
+                ClaimDeskController.listClaims('', 'All', false, false, malformed, null);
+                Assert.fail('Invalid page cursor accepted.');
+            } catch (AuraHandledException problem) {
+                Assert.isTrue(problem.getMessage().startsWith('INVALID:'));
+            }
+        }
     }
 
     @IsTest
@@ -217,8 +371,14 @@ private class ClaimDeskControllerTest {
         }
         System.runAs(unassigned) {
             try {
-                ClaimDeskController.listClaims();
+                firstPage();
                 Assert.fail('The worklist requires claim access.');
+            } catch (AuraHandledException denied) {
+                Assert.isTrue(denied.getMessage().startsWith('FORBIDDEN:'));
+            }
+            try {
+                ClaimDeskController.getStats();
+                Assert.fail('Summary statistics require claim access.');
             } catch (AuraHandledException denied) {
                 Assert.isTrue(denied.getMessage().startsWith('FORBIDDEN:'));
             }
@@ -246,7 +406,15 @@ private class ClaimDeskControllerTest {
             insert new List<Claim__c>{hidden, owned};
         }
         System.runAs(reviewer) {
-            List<Claim__c> visible = ClaimDeskController.listClaims();
+            Map<String, Object> response = ClaimDeskController.listClaims(
+                null, 'All', false, false, null, new List<Id>{hidden.Id, owned.Id}
+            );
+            List<Claim__c> visible = claims(response);
+            Map<String, Integer> versions = (Map<String, Integer>) response.get('draftVersions');
+            Assert.areEqual(1, versions.size());
+            Assert.areEqual(0, versions.get(String.valueOf(owned.Id)));
+            Assert.areEqual(1, tabCounts(response).get('All'));
+            Assert.areEqual(1, ClaimDeskController.getStats().get('open'));
             Assert.areEqual(1, visible.size());
             Assert.areEqual(owned.Id, visible[0].Id);
             reject(hidden.Id, 'In Review', REVIEW_NOTE, 0, 'NOT_FOUND');

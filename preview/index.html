@@ -3,22 +3,36 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'">
-    <title>ClaimDesk | Offline Lightning preview</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src {{connection}}; base-uri 'none'; form-action 'none'">
+    <title>ClaimDesk | {{mode}}</title>
     <style>
-    body { max-width: 76rem; margin: auto; padding: clamp(.4rem,2vw,1.8rem); font: 1rem/1.5 system-ui,sans-serif; background: #edf2f5; color: #152e47; }
-    header { display:flex; flex-wrap: wrap; align-items: center; gap:.8rem 1.4rem; margin: 0 .3rem 1.1rem; font-size: .82rem; }
-    header div { margin-right:auto; }
-    strong { display: block; font-size:.93rem; color:#075e5d; }
-    button { border:1px solid #94abba; padding:.4rem .7rem; border-radius:.45rem; background:white;color:inherit; font:inherit; cursor:pointer; }
-    input { accent-color:#075e5d; vertical-align:middle; margin-right:.4rem; }
+    * { box-sizing: border-box; }
+    body { max-width: 82rem; margin: auto; padding: clamp(.55rem,2vw,1.75rem); font: 1rem/1.5 system-ui,sans-serif; background: #edf2f5; color: #152e47; }
+    header, .actions, label { display:flex; align-items:center; }
+    header { flex-wrap:wrap; gap: .7rem 1rem; margin: 0 .25rem 1.1rem; font-size: .815rem; }
+    .caption { margin-right:auto; color: #435c71; }
+    strong { display:flex; align-items:center; gap:.5rem; font-size:.93rem; color:#075e5d; margin-bottom:.12rem; }
+    strong:before { content:""; display:block; width:.54rem; height:.54rem; background:#087d73; border-radius:100%; }
+    .actions { gap:1rem; flex-wrap:wrap; }
+    button { border:1px solid #94abba; padding:.5rem .8rem; border-radius:.45rem; background:white; color:inherit; font:inherit; font-weight:600; cursor:pointer; }
+    button:hover { background:#eef7f6; border-color: #075e5d; }
+    label { cursor:pointer; }
+    input { accent-color:#075e5d; width:1rem; height:1rem; margin:0 .45rem 0 0; }
+    :focus-visible { outline: 3px solid #1378c0; outline-offset: 2px; }
+    @media(max-width: 35rem) {
+        .actions { width:100%; justify-content:space-between; gap:.45rem; }
+        header { font-size:.79rem; margin-bottom:.7rem; }
+        button { padding:.43rem .6rem; }
+    }
     </style>
 </head>
 <body>
     <header>
-        <div><strong>Offline Lightning preview</strong>Sample data and a simulated Apex service. Changes last until you reload.</div>
-        <label><input id="conflict" type="checkbox">Simulate a conflict on next save</label>
-        <button id="reset" type="button">Reset demo</button>
+        <div class="caption"><strong>{{mode}}</strong>Synthetic claims and simulated Apex. Reload to discard changes.</div>
+        <div class="actions">
+            <label><input id="conflict" type="checkbox">Simulate a conflict on next save</label>
+            <button id="reset" type="button">Reset demo</button>
+        </div>
     </header>
     <main><noscript>Enable JavaScript to try the worklist.</noscript></main>
     <!-- bundle -->

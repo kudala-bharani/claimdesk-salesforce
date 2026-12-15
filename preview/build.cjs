@@ -12,14 +12,14 @@ const controls = new Set(['input', 'textarea', 'combobox', 'formattedNumber', 'f
 const apex = '@salesforce/apex/ClaimDeskController.';
 
 const previewModules = {
-    name: 'offline-worklist',
+    name: 'preview-worklist',
     resolveId(id) {
         if (id === 'lwc') return engine;
         if (id === 'c/claimDesk') return join(worklist, 'claimDesk.js');
         if (id.startsWith('lightning/') && controls.has(id.slice(10))) return id;
         if (id.startsWith(apex)) return id;
         if (id.startsWith('./') && /\.(css|html)(\?.*)?$/.test(id)) return id;
-        if (id === 'preview-data') return join(__dirname, 'mock.mjs');
+        if (id === 'preview-data') return join(__dirname, 'service.mjs');
         return null;
     },
     load(id) {
@@ -64,10 +64,24 @@ async function build() {
     await bundle.close();
     const code = output[0].code.replace(/<\/script/gi, '<\\/script');
     const license = read(join(dirname(engine), '../LICENSE.md')).replaceAll('-->', '-- >');
-    const page = read(join(__dirname, 'index.html')).replace('<!-- bundle -->',
-        () => `<!--\n${license}\n-->\n<script>${code}</script>`);
+    const template = read(join(__dirname, 'index.html'));
+    const fixtures = {};
+    for (let n = 1001; n <= 1012; n++) {
+        const key = 'DEMO-' + n;
+        fixtures[key] = JSON.parse(read(join(root, 'public/policies', key + '.json')));
+        if (fixtures[key].policyRef !== key) throw Error('Wrong policy reference for ' + key);
+    }
     mkdirSync(join(root, 'dist'), { recursive: true });
-    writeFileSync(join(root, 'dist', 'ClaimDesk_Preview.html'), page);
-    console.log('Open dist/ClaimDesk_Preview.html in a browser.');
+    for (const offline of [true, false]) {
+        const fixtureData = JSON.stringify(fixtures).replaceAll('<', '\\u003c');
+        const fixtureTag = offline ? `<script type="application/json" id="policy-fixtures">${fixtureData}</script>` : '';
+        const page = template
+            .replaceAll('{{mode}}', offline ? 'Offline preview' : 'Interactive preview')
+            .replace('{{connection}}', offline ? "'none'" : "'self'")
+            .replace('<!-- bundle -->', () => `${fixtureTag}\n<!--\n${license}\n-->\n<script>${code}</script>`);
+        const file = offline ? 'ClaimDesk_Preview.html' : 'index.html';
+        writeFileSync(join(root, 'dist', file), page);
+        console.log('Built dist/' + file);
+    }
 }
 build().catch(error => { console.error(error); process.exitCode = 1; });

@@ -3,7 +3,7 @@
         <header class="masthead">
             <div>
                 <h1>ClaimDesk</h1>
-                <p>Review queue · Up to 200 recent claims, ordered by due date</p>
+                <p>Claims workspace · Earliest due first</p>
             </div>
             <button type="button" class="secondary" data-action="refresh" onclick={refresh} disabled={busy}>
                 <template lwc:if={loading}>Refreshing…</template>
@@ -14,19 +14,32 @@
         <div role="status" aria-live="polite" aria-atomic="true">
             <p lwc:if={announcement} class="success">{announcement}</p>
         </div>
+        <section class="metrics" aria-label="All accessible claims, independent of queue filters">
+            <template for:each={metrics} for:item="metric">
+                <div key={metric.label} class="metric" data-metric={metric.label}>
+                    <span>{metric.label}</span>
+                    <strong>{metric.value}</strong>
+                </div>
+            </template>
+        </section>
+        <p lwc:if={statsError} class="error" role="alert">Totals unavailable. Refresh to try again.</p>
         <div class="workspace">
             <section class="queue" aria-label="Claim worklist">
                 <div class="tools">
                     <lightning-input name="search" type="search" label="Find claims" value={search}
                         placeholder="Reference, member, provider or service" onchange={handleSearch}
-                        disabled={busy}></lightning-input>
-                    <lightning-input name="priority" type="checkbox" label="High priority only"
-                        checked={highOnly} onchange={handlePriority} disabled={busy}></lightning-input>
+                        disabled={saving}></lightning-input>
+                    <div class="toggles">
+                        <lightning-input name="priority" data-filter="priority" type="checkbox" label="High priority only"
+                            checked={highOnly} onchange={handlePriority} disabled={saving}></lightning-input>
+                        <lightning-input name="escalated" data-filter="escalated" type="checkbox" label="Escalated only"
+                            checked={escalatedOnly} onchange={handleEscalation} disabled={saving}></lightning-input>
+                    </div>
                 </div>
                 <div class="filters" role="group" aria-label="Filter by status">
                     <template for:each={filters} for:item="filter">
                         <button type="button" key={filter.label} class="filter" data-status={filter.label}
-                            aria-pressed={filter.active} onclick={handleFilter} disabled={busy}>
+                            aria-pressed={filter.active} onclick={handleFilter} disabled={saving}>
                             {filter.label} <span>{filter.count}</span>
                         </button>
                     </template>
@@ -49,6 +62,7 @@
                                     <span class="row subtle">
                                         <span>
                                             <span lwc:if={row.high} class="urgent">High priority</span>
+                                            <span lwc:if={row.Escalated__c} class="escalation">Escalated</span>
                                             <span lwc:if={row.hasDraft} class="draft">Draft</span>
                                         </span>
                                         <span lwc:if={row.Review_Due__c}>
@@ -77,6 +91,7 @@
                         <h2 lwc:ref="detailTitle" tabindex="-1">{selected.Reference__c}</h2>
                         <span class="badge" data-state={selected.Status__c}>{selected.Status__c}</span>
                     </div>
+                    <span lwc:if={selected.Escalated__c} class="escalation">Escalated</span>
                     <dl>
                         <div><dt>Member</dt><dd>{selected.Member__c}</dd></div>
                         <div><dt>Provider</dt><dd>{selected.Provider__c}</dd></div>
@@ -93,6 +108,23 @@
                             <span lwc:else>No date set</span>
                         </dd></div>
                     </dl>
+                    <section class="policy" aria-label="Policy verification">
+                        <div class="row">
+                            <h3>Policy check</h3>
+                            <button type="button" class="secondary" data-action="verify"
+                                onclick={checkPolicy} disabled={cannotVerify}>{policyLabel}</button>
+                        </div>
+                        <div aria-live="polite">
+                            <p lwc:if={policyError} role="alert" class="error">{policyError}</p>
+                            <div lwc:elseif={policy} class="result">
+                                <strong data-policy={policy.status}>{policy.status}</strong>
+                                <span lwc:if={policy.plan}>{policy.plan}</span>
+                                <span lwc:if={policy.policyRef}>{policy.policyRef}</span>
+                                <span lwc:if={policy.asOf}>As of {policy.asOf}</span>
+                            </div>
+                        </div>
+                        <p class="subtle">Synthetic data only. This check does not determine coverage or change a claim.</p>
+                    </section>
                     <div class="editor">
                         <h3>Record a review</h3>
                         <lightning-combobox name="status" label="Next status" placeholder="Choose a status"

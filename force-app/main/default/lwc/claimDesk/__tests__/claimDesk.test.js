@@ -2,11 +2,16 @@ import { createElement } from 'lwc';
 import ClaimDesk from 'c/claimDesk';
 import listClaims from '@salesforce/apex/ClaimDeskController.listClaims';
 import getHistory from '@salesforce/apex/ClaimDeskController.getHistory';
+import getStats from '@salesforce/apex/ClaimDeskController.getStats';
+import verifyPolicy from '@salesforce/apex/ClaimDeskController.verifyPolicy';
 import transition from '@salesforce/apex/ClaimDeskController.transition';
 
 jest.mock('@salesforce/apex/ClaimDeskController.listClaims', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ClaimDeskController.getHistory', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/ClaimDeskController.transition', () => ({ default: jest.fn() }), { virtual: true });
+
+jest.mock('@salesforce/apex/ClaimDeskController.getStats', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/ClaimDeskController.verifyPolicy', () => ({ default: jest.fn() }), { virtual: true });
 
 const first = {
     Id: 'a001', Name: 'CL-001', Reference__c: 'TEST-01',
@@ -35,8 +40,31 @@ const refresh = () => find('[data-action="refresh"]');
 const title = () => find('h2')?.textContent;
 const history = () => find('.history').textContent;
 
+// Model a separate server: only the current six records cross the Apex boundary.
+let accessible;
+function pageFor({ search = '', highOnly, escalatedOnly, status = 'All', cursor, draftIds = [] } = {}) {
+    const matching = accessible.filter(row =>
+        (!highOnly || row.Priority__c === 'High') && (!escalatedOnly || row.Escalated__c) &&
+        [row.Name, row.Service__c, row.Member__c, row.Provider__c, row.Reference__c]
+            .some(value => value.toLowerCase().includes(search.trim().toLowerCase()))
+    );
+    const counts = { All: matching.length };
+    matching.forEach(row => { counts[row.Status__c] = (counts[row.Status__c] || 0) + 1; });
+    const filtered = matching.filter(row => status === 'All' || row.Status__c === status)
+        .sort((a, b) => a.Review_Due__c.localeCompare(b.Review_Due__c));
+    const index = cursor ? Number(cursor.slice(5)) : 0;
+    return {
+        counts,
+        records: filtered.slice(index, index + 6),
+        nextCursor: index + 6 < filtered.length ? 'page:' + (index + 6) : null,
+        draftVersions: Object.fromEntries(accessible.filter(row => draftIds.includes(row.Id))
+            .map(row => [row.Id, row.Version__c]))
+    };
+}
+
 async function mount(records = [second, first]) {
-    listClaims.mockResolvedValue(records);
+    accessible = records;
+    listClaims.mockImplementation(params => Promise.resolve(pageFor(params)));
     element = createElement('c-claim-desk', { is: ClaimDesk });
     document.body.appendChild(element);
     await flush();
@@ -46,6 +74,7 @@ async function input(selector, value, property = 'value') {
     const control = find(selector);
     control[property] = value;
     control.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+    if (control.type === 'search') await new Promise(resolve => setTimeout(resolve, 265));
     await flush();
 }
 
@@ -56,6 +85,7 @@ async function edit(status = 'In Review', note = 'Ready for review.') {
 
 beforeEach(() => {
     getHistory.mockResolvedValue([]);
+    getStats.mockResolvedValue({ open: 21, overdue: 8, escalated: 4, resolved: 17 });
 });
 
 afterEach(() => {
@@ -80,7 +110,7 @@ it('combines search, status and priority filters and clears hidden details', asy
     await mount();
     await input('lightning-input', ' OPTICAL ');
     expect(title()).toBe('TEST-02');
-    await input('.tools lightning-input:last-child', true, 'checked');
+    await input('[data-filter="priority"]', true, 'checked');
     expect(find('.empty').textContent).toMatch(/No claims match/);
     expect(find('.editor')).toBeNull();
     await input('lightning-input', '');
@@ -88,7 +118,7 @@ it('combines search, status and priority filters and clears hidden details', asy
     find('[data-status="In Review"]').click();
     await flush();
     expect(rows()).toHaveLength(0);
-    await input('.tools lightning-input:last-child', false, 'checked');
+    await input('[data-filter="priority"]', false, 'checked');
     expect(title()).toBe('TEST-02');
 });
 
@@ -157,6 +187,7 @@ it('submits a trimmed note and version once, then reloads history and clears the
     });
     expect(refresh().disabled).toBe(true);
     expect(rows()[1].disabled).toBe(true);
+    accessible = [changed, second];
     finish(changed);
     await flush();
     expect(find('.success').textContent).toContain('TEST-01 moved to In Review');
@@ -171,6 +202,7 @@ it('removes a saved claim when its new status no longer matches the filter', asy
     find('[data-status="New"]').click();
     await flush();
     await edit();
+    accessible = [changed, second];
     save().click();
     await flush();
     expect(rows()).toHaveLength(0);
@@ -200,7 +232,7 @@ it('requires a fresh choice after a version conflict and keeps the note', async 
     await flush();
     expect(find('.error').textContent).toMatch(/Refresh/);
     expect(save().disabled).toBe(true);
-    listClaims.mockResolvedValue([changed]);
+    accessible = [changed];
     await element.refresh();
     await flush();
     expect(find('lightning-textarea').value).toBe('Ready for review.');
@@ -216,7 +248,7 @@ it('requires a fresh choice after a version conflict and keeps the note', async 
 it('drops drafts for records that disappear from the accessible queue', async () => {
     await mount();
     await edit();
-    listClaims.mockResolvedValueOnce([]);
+    listClaims.mockResolvedValueOnce({ records: [], counts: { All: 0 }, draftVersions: {}, nextCursor: null });
     await element.refresh();
     await flush();
     expect(find('.editor')).toBeNull();
@@ -250,4 +282,124 @@ it('keeps queue refresh, history failure and retry states separate', async () =>
     expect(title()).toBe('TEST-01');
     expect(find('.error').textContent).toContain('previous results');
     expect(refresh().disabled).toBe(false);
+});
+
+it('uses the full server queue of 201 claims for due order, counts and reference search', async () => {
+    const others = Array.from({ length: 200 }, (_, i) => ({
+        ...second, Id: 'other' + i, Reference__c: 'Later-' + i
+    }));
+    await mount([...others, first]);
+    expect(title()).toBe(first.Reference__c);
+    expect(rows()).toHaveLength(6);
+    expect(find('[data-status="All"]').textContent).toContain('201');
+    expect(find('.pager').textContent).toContain('Page 1 of 34');
+    await input('lightning-input', 'Later-199');
+    expect(listClaims).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'Later-199', cursor: null }));
+    expect(title()).toBe('Later-199');
+});
+
+it('round-trips opaque cursors, preserves off-page notes and invalidates only stale choices', async () => {
+    await mount([first, ...Array.from({ length: 7 }, (_, i) => ({ ...second, Id: 's' + i }))]);
+    await edit();
+    find('[data-step="1"]').click();
+    await flush();
+    expect(listClaims).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'page:6', draftIds: [first.Id] }));
+    await element.refresh();
+    find('[data-step="-1"]').click();
+    await flush();
+    expect(find('lightning-textarea').value).toBe('Ready for review.');
+    expect(find('lightning-combobox').value).toBe('In Review');
+    find('[data-status="In Review"]').click();
+    await flush();
+    accessible[0] = changed;
+    await element.refresh();
+    find('[data-status="All"]').click();
+    await flush();
+    rows()[0].click();
+    await flush();
+    expect(find('lightning-textarea').value).toBe('Ready for review.');
+    expect(find('lightning-combobox').value).toBe('');
+    expect(save().disabled).toBe(true);
+});
+
+it('ignores slow responses for earlier search text even during a newer debounce', async () => {
+    await mount();
+    let finish;
+    listClaims.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await input('lightning-input', 'Optical');
+    const control = find('lightning-input');
+    control.value = 'Consultation';
+    control.dispatchEvent(new CustomEvent('change'));
+    finish(pageFor({ search: 'Optical' }));
+    await flush();
+    expect(title()).toBe('TEST-01');
+    await new Promise(resolve => setTimeout(resolve, 265));
+    expect(title()).toBe('TEST-01');
+    expect(rows()).toHaveLength(1);
+    expect(refresh().disabled).toBe(false);
+});
+
+it('displays escalations, filters them on the server and keeps overall metrics independent', async () => {
+    await mount([first, { ...second, Escalated__c: true }]);
+    expect(find('[data-metric="Overdue"] strong').textContent).toBe('8');
+    await input('[data-filter="escalated"]', true, 'checked');
+    expect(title()).toBe('TEST-02');
+    expect(find('.ticket .escalation').textContent).toBe('Escalated');
+    expect(find('.detail .escalation')).not.toBeNull();
+    expect(find('[data-status="All"]').textContent).toContain('1');
+    expect(find('[data-metric="Escalated"] strong').textContent).toBe('4');
+    expect(getStats).toHaveBeenCalledTimes(1);
+});
+
+it('recovers from a stats failure without blocking the worklist', async () => {
+    getStats.mockRejectedValueOnce(new Error('offline'));
+    await mount();
+    expect(find('.error').textContent).toMatch(/Totals unavailable/);
+    expect(rows()).toHaveLength(2);
+    await element.refresh();
+    await flush();
+    expect(find('[data-metric="Open"] strong').textContent).toBe('21');
+    expect(find('.error')).toBeNull();
+});
+
+it.each(['Active','Expired','Not found'])('displays the %s policy result without saving the claim', async status => {
+    verifyPolicy.mockResolvedValue({ status, plan: 'Sample plan', policyRef: 'EX-001', asOf: '2026-10-07' });
+    await mount();
+    find('[data-action="verify"]').click();
+    await flush();
+    expect(verifyPolicy).toHaveBeenCalledWith({ claimId: first.Id });
+    expect(find('.result').textContent).toContain(status);
+    expect(find('.result').textContent).toContain('EX-001');
+    expect(transition).not.toHaveBeenCalled();
+    rows()[1].click();
+    await flush();
+    expect(find('.result')).toBeNull();
+});
+
+it('does not leak a delayed policy result into another claim and allows retries after errors', async () => {
+    let finish;
+    verifyPolicy.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+        .mockRejectedValueOnce(new Error('private failure details'))
+        .mockResolvedValueOnce({ status: 'Not found' });
+    await mount();
+    find('[data-action="verify"]').click();
+    await flush();
+    expect(find('[data-action="verify"]').disabled).toBe(true);
+    rows()[1].click();
+    await flush();
+    find('[data-action="verify"]').click();
+    await flush();
+    finish({ status: 'Active', plan: 'First plan' });
+    await flush();
+    expect(find('.result')).toBeNull();
+    expect(find('.policy .error').textContent).not.toContain('private failure details');
+    find('[data-action="verify"]').click();
+    await flush();
+    expect(find('.result').textContent).toContain('Not found');
+    expect(find('.policy .error')).toBeNull();
+    verifyPolicy.mockRejectedValueOnce({ body: { message: 'INVALID: Synthetic claims only.' } });
+    find('[data-action="verify"]').click();
+    await flush();
+    expect(find('.result')).toBeNull();
+    expect(find('.policy .error').textContent).toContain('twelve demo claims');
 });

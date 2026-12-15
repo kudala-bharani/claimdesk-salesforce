@@ -27,7 +27,7 @@ test('metadata XML is well formed and targets the project API version', () => {
 
 test('parse every class, trigger, inline SOQL query and anonymous seed script', () => {
     const errors = [];
-    for (const file of [...files.filter(f => /\.(trigger|cls)$/.test(f)), '../../../scripts/apex/seed.apex']) {
+    for (const file of [...files.filter(f => /\.(trigger|cls)$/.test(f)), ...fs.readdirSync(path.join(root, '../../../scripts/apex')).filter(f => f.endsWith('.apex')).map(f => '../../../scripts/apex/' + f)]) {
         class Report extends ApexErrorListener {
             apexSyntaxError(line, column, message) {
                 errors.push(`${file}:${line}:${column}: ${message}`);
@@ -60,7 +60,7 @@ test('the LWC calls only exposed controller methods, and both layers know every 
     const client = read('lwc/claimDesk/claimDesk.js');
     const controller = read('classes/ClaimDeskController.cls');
     const methods = Array.from(client.matchAll(/@salesforce\/apex\/ClaimDeskController\.(\w+)/g), m => m[1]);
-    assert.deepEqual(methods.sort(), ['getHistory', 'listClaims', 'transition']);
+    assert.deepEqual(methods.sort(), ['getHistory', 'getStats', 'listClaims', 'transition', 'verifyPolicy']);
     for (const name of methods) {
         assert.match(controller, new RegExp('@AuraEnabled[^{};]*public static [^{};]*\\b' + name + '\\('));
     }
@@ -116,4 +116,19 @@ test('reference uniqueness protects intake retries, and deadlines are assigned o
     assert.equal(flow.start.connector.targetReference, flow.assignments.name);
     assert.equal(flow.assignments.assignmentItems.assignToReference,'$Record.Review_Due__c');
     assert.equal(flow.assignments.assignmentItems.value.elementReference, flow.formulas.name);
+});
+
+test('the org validator only dry-runs a development org and includes every Apex suite', async () => {
+    const { validationCommand } = await import('../scripts/validate-org.mjs');
+    assert.throws(() => validationCommand({IsSandbox:false, OrganizationType:'Enterprise Edition'},'dev'));
+    assert.throws(() => validationCommand(null,'dev'));
+    const suites = files.filter(s => s.endsWith('Test.cls')).map(s => path.basename(s,'.cls')).sort();
+    for (const org of [{IsSandbox:true}, {IsSandbox:false, OrganizationType:'Developer Edition'}]) {
+        const args = validationCommand(org,'dev');
+        assert.ok(args.includes('--dry-run'));
+        assert.equal(args[args.indexOf('--target-org') + 1], 'dev');
+        assert.deepEqual(args.filter((_,i) => args[i-1] === '--tests').sort(), suites);
+        const workflow = read('../../../.github/workflows/sandbox.yml');
+        for (const suite of suites) assert.ok(workflow.includes('--tests ' + suite));
+    }
 });

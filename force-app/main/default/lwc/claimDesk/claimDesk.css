@@ -42,9 +42,6 @@ h3 { font-size: 1rem; margin-bottom: .7rem; }
     overflow-wrap: anywhere;
 }
 .tools, .filters, .pager, .detail { padding: 1rem; }
-.tools { align-items: flex-end; }
-.tools lightning-input:first-child { flex: 1 1 13rem; }
-.tools lightning-input:last-child { padding-bottom: .4rem; }
 .filters { justify-content: flex-start; padding-top: 0; gap: .35rem; }
 button {
     background: white;
@@ -118,3 +115,76 @@ lightning-combobox { display: block; margin-bottom: .7rem; }
 .error, .success { padding: .65rem .85rem; margin: .8rem 0; border-radius: .4rem; }
 .error { background: #fcecec; color: #8e2222; }
 .success { background: #ddf4e9; color: #17553e; }
+/* A fresh aggregate is independent of any local worklist filters. */
+.metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: clamp(.5rem, 1.4vw, 1rem);
+    margin-bottom: 1rem;
+}
+.metric {
+    --signal: #2d628e;
+    padding: .82rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+    background: white;
+    box-shadow: 0 1px 3px rgb(17 48 68 / 4%);
+}
+.metric[data-metric='Escalated'] { --signal: #915017; }
+.metric[data-metric='Overdue'] { --signal: #ad343f; }
+.metric[data-metric='Resolved'] { --signal: var(--accent); }
+.metric span {
+    display: flex;
+    align-items: center;
+    gap: .42rem;
+    color: var(--muted);
+    font-size: .83rem;
+    font-weight: 600;
+}
+.metric span::before {
+    content: '';
+    height: .48rem;
+    width: .48rem;
+    border-radius: 50%;
+    background-color: var(--signal);
+}
+.metric strong {
+    display: block;
+    margin-top: .25rem;
+    color: var(--ink);
+    font-size: clamp(1.4rem, 2vw, 1.95rem);
+    line-height: 1.25;
+    letter-spacing: -.025em;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.tools { display: grid; grid-template-columns: 100%; gap: .8rem; }
+.toggles, .result { display: flex; flex-wrap: wrap; gap: .5rem 1.1rem; }
+.escalation {
+    display: inline-block;
+    font-size: .76rem;
+    color: #9d2632;
+    font-weight: 650;
+    margin-right: .55rem;
+}
+.policy {
+    background: #f0f6fa;
+    border: 1px solid #d4e5ee;
+    border-radius: .65rem;
+    padding: .8rem;
+    margin: .8rem 0 1rem;
+}
+.policy h3 { margin: 0; }
+.policy .subtle { margin-top: .45rem; }
+.result { font-size: .84rem; padding: .5rem 0; }
+.result strong { color: #923726; }
+.result strong[data-policy='Active'] { color: var(--accent); }
+.detail { box-shadow: 0 2px 8px rgb(17 48 68 / 4%); }
+@media (max-width: 42rem) {
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric { padding: .6rem .8rem; }
+    .tools, .filters, .pager, .detail { padding-inline: .8rem; }
+    .pager { gap: .2rem; }
+    .pager .secondary { padding-inline: .45rem; }
+    .primary { width: 100%; }
+}

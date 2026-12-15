@@ -47,7 +47,7 @@ jobs:
           flags=(--dry-run)
           if [[ "$MODE" == "deploy" ]]; then flags=(); fi
           sf project deploy start --source-dir force-app --target-org claimdesk --wait 20 \
-            --test-level RunSpecifiedTests --tests ClaimDeskControllerTest --tests ClaimDeskRestTest "${flags[@]}"
+            --test-level RunSpecifiedTests --tests ClaimDeskControllerTest --tests ClaimDeskRestTest --tests ClaimDeskCoverageTest --tests ClaimDeskEscalationTest "${flags[@]}"
       - name: Clear local authorization
         if: always()
         run: sf org logout --target-org claimdesk --no-prompt >/dev/null 2>&1 || true

@@ -1,55 +1,56 @@
 # ClaimDesk for Salesforce
 
-A reviewer can find a claim, check its deadline, and record a decision without losing a note when another reviewer saves first. A partner application can submit a claim and check its status through Apex REST. Both entry points use the same Apex review rules.
+[**Open the interactive demo**](https://kudala-bharani.github.io/claimdesk-salesforce/) · [Offline copy](https://github.com/kudala-bharani/claimdesk-salesforce/raw/refs/heads/main/docs/ClaimDesk_Preview.zip) · [Salesforce setup](docs/setup.md) · [Partner API](docs/api.md) · [Test runs](https://github.com/kudala-bharani/claimdesk-salesforce/actions/workflows/checks.yml)
 
-[Download the offline demo](https://github.com/kudala-bharani/claimdesk-salesforce/raw/refs/heads/main/docs/ClaimDesk_Preview.zip) · [API examples](docs/api.md) · [Development org setup](docs/setup.md)
+An insurance reviewer can find the oldest overdue claim, check a sample policy and record a decision. If a second reviewer saves first, ClaimDesk keeps the original draft and asks the reviewer to reconcile the change. An external partner can also submit a claim or check its status through Apex REST.
 
-![Offline worklist with a selected high-priority claim, note editor and review history](docs/worklist.png)
+[![ClaimDesk worklist showing overdue claims and a sample policy response](docs/worklist.png)](https://kudala-bharani.github.io/claimdesk-salesforce/)
 
-## Try the worklist
+## Try it in a minute
 
-Unzip the [demo](./docs/ClaimDesk_Preview.zip) and open `ClaimDesk_Preview.html` in a browser. It runs the project's Lightning Web Component with local controls, 12 fictional records and a simulated Apex service. No sign-in or network connection is needed. Reload to discard your changes.
+The browser demo runs the actual Lightning Web Component with adapted controls, a simulated Apex service and 12 synthetic claims. It starts with two overdue cases. No sign-in is required. Use fictional notes only. Changes stay in memory until you reload or reset.
 
-1. Select **CD-DEMO-1001**. A new claim can only move to **In Review**. Enter “Started checking the submission” and save. Inspect the new history entry.
-2. Choose **Resolved** and enter “Confirmed the missing attachment”. Enable **Simulate a conflict on next save** and save again.
-3. Click **Refresh**. Check the other reviewer's change and your retained draft before deciding which status to use. The worklist never retries a stale write automatically.
+1. **Check a policy.** Open CD-DEMO-1001 and run the policy check. The hosted demo fetches a [public JSON snapshot](https://kudala-bharani.github.io/claimdesk-salesforce/policies/DEMO-1001.json). Try CD-DEMO-1003 for an expired policy or CD-DEMO-1006 for a missing policy. Policy status never decides a claim.
+2. **Test the queue.** On CD-DEMO-1001, choose **In Review** and type “Checking the submitted documents”. Go to the next page, refresh and return. The note should still be there. Save and check the history.
+3. **Simulate two reviewers.** Choose **Resolved**, enter a new note and check **Simulate a conflict on next save**. Save, then refresh. Read the second reviewer's decision before choosing a new status. The pending note survives.
+4. **Check the totals.** Resolve an overdue claim from In Review. Open and overdue counts fall and the resolved count rises. The totals reflect all visible claims, independent of queue filters. The Escalated only filter includes historical escalations, even after resolution.
 
-## Inside the Salesforce project
+## Design decisions
 
-| Area | Implementation |
+| Problem | Implementation |
 | --- | --- |
-| [Lightning worklist](force-app/main/default/lwc/claimDesk) | Searches the 200 most recent visible claims, orders them by deadline and separates each claim's draft. The component targets Lightning tabs, App Builder and Experience Builder. |
-| [Apex controller](force-app/main/default/classes/ClaimDeskController.cls) | Uses user-mode SOQL and DML. Both the LWC and REST client submit an expected version. The controller locks the row, compares versions and rejects stale changes. |
-| [Review policy](force-app/main/default/classes/ClaimDeskPolicy.cls) | Bulk triggers enforce the four-state workflow and append a child history record with each change. Invalid transitions and attempts to alter history fail. |
-| [Salesforce Flow](force-app/main/default/flows) | On creation, a before-save Flow sets a deadline of one calendar day for high priority or three days for standard priority. |
-| [Record access](force-app/main/default/permissionsets) | Claims are private. Reviews inherit access from their parent. An escalation group can edit high-priority claims. Separate permission sets govern review and partner intake. |
-| [Partner API](docs/api.md) | POST, GET and PATCH use an external reference. The API returns a small status snapshot and signals duplicate intake or version conflicts with HTTP 409. |
-| [Aura host](force-app/main/default/aura/ClaimDeskHost) | Hosts the same LWC on Aura pages and forwards page refresh events. No Experience Cloud site is provisioned. |
+| An older urgent record could disappear once 200 newer claims arrived. | The [Apex controller](force-app/main/default/classes/ClaimDeskController.cls) searches and filters in user mode before sorting by deadline and record ID. It returns six records and a cursor. An independent access check keeps drafts for off-page records and discards them if access is lost. |
+| Concurrent edits could overwrite a decision. | [The worklist](force-app/main/default/lwc/claimDesk) and [the API](docs/api.md) submit an expected version. Apex locks the record before comparing versions. A stale request cannot write a duplicate audit entry. |
+| A partner may retry intake or submit a partial request. | A unique external reference and strict validation protect intake. The [Node client](scripts/partner-demo.mjs) creates a fictional claim, submits a review and verifies it with a separate read. |
+| Overdue cases need a reviewer. | A before-save Flow sets one- or three-day deadlines. [Scheduled Batch Apex](docs/escalations.md) rechecks open cases under lock, raises priority and flags overdue records once. A sharing rule grants the escalation group access to high-priority claims. |
+| A policy service may be unavailable. | A [Named Credential and Apex callout](docs/policy.md) request only a synthetic policy key. Unavailable responses are distinct from a valid “Not found” result. The [standalone Node service](scripts/policy-service.mjs) and static HTTPS snapshots share the same JSON contract. |
+| Reviewers and partners need different access. | [Permission sets](force-app/main/default/permissionsets) separate review and intake. Claims are private. Child history inherits parent access. [Bulk triggers](force-app/main/default/classes/ClaimDeskPolicy.cls) reject invalid transitions and preserve append-only history. |
 
-A new claim must go through **In Review** before it can be marked **Needs Information** or **Resolved**. Either status can return to **In Review**. Every change requires a new note of 10–500 characters. Resolution closes a simulated review and has no payment or coverage effect.
+A new claim must enter **In Review** before moving to **Needs Information** or **Resolved**. Either state can return to review. Each transition requires a fresh note of 10–500 characters. The LWC supports Lightning tabs, App Builder and Experience Builder. An [Aura wrapper](force-app/main/default/aura/ClaimDeskHost) forwards refresh events.
 
-## Run locally
+## Run and verify
 
-Use Node.js 22 or 24, npm and Python 3. From the repository root, run
+Use Node.js 22 or 24, Python 3 and Chrome. Set `CHROME_PATH` to a Chromium executable if Chrome is unavailable.
 
 ```sh
 npm ci
 npm test
 npm run check
-npm run preview
+npm run site
+npm run test:browser
 python3 scripts/package-preview.py --check
 ```
 
-Open `dist/ClaimDesk_Preview.html`. After a UI change, regenerate the downloadable copy with `python3 scripts/package-preview.py`.
+Serve the hosted version with `python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/site`. Open [localhost](http://127.0.0.1:8000/) or open `dist/ClaimDesk_Preview.html` directly for the offline version. Run `npm run policy` to start the optional Node service on port 8787. Regenerate the ZIP after UI changes with `python3 scripts/package-preview.py`.
 
-| Verification | What it covers |
+| Check | Scope |
 | --- | --- |
-| 16 Jest tests | Component behavior with mocked Apex calls, including draft retention, error recovery and concurrent edits |
-| 4 partner client tests | Request bodies, response handling and conflicts with a mocked HTTP transport |
-| 7 project checks | Apex grammar, field references and metadata contracts for access, Flow and routing |
-| Salesforce CLI source conversion | Assembles a Metadata API package without connecting to an org |
-| 15 Apex test methods | Require a Salesforce development org. Include a 200-record batch, access boundaries, transition rules and REST responses. |
+| 25 Lightning Jest tests | Mocked Apex responses, 201-record regression, draft recovery, stale responses, policy checks and filters |
+| 22 Node tests | HTTP service and partner client, 211-claim preview traversal, policy fixtures, Apex grammar, metadata and permissions |
+| Chromium walkthroughs | Both hosted and offline builds, desktop and mobile, simulated failures, retry and changing totals |
+| Salesforce CLI conversion | Builds a Metadata API package without connecting to an org |
+| 27 Apex test methods | Require a development org. Cover access, pagination, bulk updates, HTTP mocks, version conflicts, REST and escalation. |
 
-[GitHub Actions](.github/workflows/checks.yml) runs the local suite and source conversion on pull requests and pushes to main. An optional [manual workflow](.github/workflows/sandbox.yml) supports validation and deployment in a configured development org. Local checks cannot establish Apex compilation, code coverage, actual access enforcement or Flow execution.
+[CI](.github/workflows/checks.yml) checks pull requests and publishes only the preview and synthetic policy files after a passing main build. **Salesforce runtime validation is separate.** Follow [development org setup](docs/setup.md) to run the Apex suite and obtain real coverage. A separate [manual workflow](.github/workflows/sandbox.yml) can validate or deploy to a configured development environment. No Salesforce credentials, live insurer, real claims, payments or Experience Cloud site are included.
 
-This is a portfolio prototype for synthetic data only. Development and test writing used OpenAI Codex. The offline build includes the Salesforce LWC open-source runtime and its license notice. The Salesforce source is in `force-app/`. Preview adapters are excluded from deployments.
+Built with assistance from OpenAI Codex. The browser builds include the LWC open-source runtime and license notice. Only `force-app/` is Salesforce metadata.

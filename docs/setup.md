@@ -4,31 +4,28 @@ Use a disposable Developer Edition org or isolated sandbox with Salesforce API 6
 
 ## Check the target and run the Apex suite
 
-Install Salesforce CLI. Sign in to the development org and inspect its type. For a sandbox, use the appropriate sandbox login URL with the login command. Stop if the target is a production org.
+Install Node.js 22 or 24 and Salesforce CLI. The validation script uses the alias `claimdesk-dev`, checks that the org is a sandbox or Developer Edition, then runs all four Apex test classes with `--dry-run`. The permission tests expect the standard `Minimum Access - Salesforce` profile. In the opened browser, sign in to a disposable development org.
 
 ```sh
-sf org login web --alias claimdesk-dev
-sf data query --target-org claimdesk-dev --query "SELECT IsSandbox, OrganizationType FROM Organization"
+npm run validate:org -- --login
 ```
 
-Confirm either a sandbox or Developer Edition. The permission tests expect the standard `Minimum Access - Salesforce` profile. First run a validation without installing the app.
-
-```sh
-sf project deploy start --source-dir force-app --target-org claimdesk-dev --dry-run \
-  --test-level RunSpecifiedTests --tests ClaimDeskControllerTest --tests ClaimDeskRestTest --wait 20
-```
+If already authorized under that alias, use `npm run validate:org`. For a sandbox you can first use `sf org login web --alias claimdesk-dev --instance-url https://test.salesforce.com`. Never paste an authorization URL or token into an issue. The script asks the CLI for a coverage summary and JUnit reports under the ignored `coverage/salesforce/` folder. It does not install the app, schedule a job or seed data.
 
 Inspect the component and Apex test results. Only after a successful validation, install into the same disposable org and seed as its administrator.
 
 ```sh
 sf project deploy start --source-dir force-app --target-org claimdesk-dev \
-  --test-level RunSpecifiedTests --tests ClaimDeskControllerTest --tests ClaimDeskRestTest --wait 20
+  --test-level RunSpecifiedTests --tests ClaimDeskControllerTest --tests ClaimDeskRestTest \
+  --tests ClaimDeskCoverageTest --tests ClaimDeskEscalationTest --wait 20
 sf org assign permset --target-org claimdesk-dev --name ClaimDesk_Reviewer
 sf apex run --target-org claimdesk-dev --file scripts/apex/seed.apex
 sf org open --target-org claimdesk-dev
 ```
 
 Open **App Launcher → ClaimDesk → Worklist**. A first run creates 12 claims and 12 history entries. The script skips existing demo references so rerunning leaves reviews intact.
+
+The [policy check](policy.md) needs a Named Credential and the [overdue job](escalations.md) needs a schedule. Configure each separately in your test org. Fresh seeds are due in the future. The web preview includes two fictional overdue claims so visitors can see the escalation state immediately.
 
 ## Verify the workflow
 
@@ -42,4 +39,4 @@ Open **App Launcher → ClaimDesk → Worklist**. A first run creates 12 claims 
 
 The automatic checks require no org secret. The manual workflow runs only on main. To enable it, configure a protected GitHub environment named `salesforce-development` with a required reviewer, a main-branch restriction and a secret named `SF_DEV_AUTH_URL` containing the disposable org's Salesforce CLI authorization URL. Treat the URL as a credential and revoke it after use.
 
-Use **Validate or deploy to a development org** with the default **validate** mode first. The job checks the org type, then performs a dry run with the two Apex test classes. **deploy** installs metadata and runs the same tests. Assign permissions and seed separately. No live Salesforce environment or Experience Cloud site is bundled with this project.
+Use **Validate or deploy to a development org** with the default **validate** mode first. The job checks the org type, then performs a dry run with all four Apex test classes. **deploy** installs metadata and runs the same tests. Assign permissions and seed separately. No live Salesforce environment or Experience Cloud site is bundled with this project.

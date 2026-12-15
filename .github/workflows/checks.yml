@@ -26,9 +26,34 @@ jobs:
       - name: Run Lightning component tests
         run: npm test
       - name: Rebuild and verify the downloadable preview
-        run: npm run preview && python3 scripts/package-preview.py --check
+        run: npm run site && python3 scripts/package-preview.py --check
+      - name: Exercise hosted and offline worklists in Chrome
+        run: CHROME_PATH="$(command -v google-chrome)" npm run test:browser
       - name: Convert Salesforce DX source without an org
         run: |
           npm install -g @salesforce/cli@2.161.16 --no-fund --no-audit
           sf project convert source --root-dir force-app --output-dir "$RUNNER_TEMP/mdapi"
           test -s "$RUNNER_TEMP/mdapi/package.xml"
+      - name: Upload only the public demo and policy snapshots
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/site
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: claimdesk-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: Publish the synthetic worklist
+        id: pages
+        uses: actions/deploy-pages@v4
