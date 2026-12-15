@@ -1,0 +1,8 @@
+{
+  "packageDirectories": [
+    { "path": "force-app", "default": true }
+  ],
+  "name": "claimdesk-salesforce",
+  "namespace": "",
+  "sourceApiVersion": "63.0"
+}

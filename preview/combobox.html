@@ -1,0 +1,8 @@
+<template>
+    <label>{label}
+        <select required={required} disabled={disabled} onchange={changed}>
+            <option value="">{placeholder}</option>
+            <template for:each={options} for:item="item"><option key={item.value} value={item.value}>{item.label}</option></template>
+        </select>
+    </label>
+</template>

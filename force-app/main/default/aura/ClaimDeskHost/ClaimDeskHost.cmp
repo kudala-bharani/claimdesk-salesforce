@@ -1,0 +1,5 @@
+<aura:component implements="flexipage:availableForAllPageTypes,forceCommunity:availableForAllPageTypes"
+                access="global" description="Claims worklist for authenticated reviewers on Aura-based pages">
+    <aura:handler event="force:refreshView" action="{!c.refreshView}" />
+    <c:claimDesk aura:id="desk" />
+</aura:component>

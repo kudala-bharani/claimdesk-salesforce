@@ -1,0 +1,4 @@
+<template>
+    <label lwc:if={isCheckbox}><input type="checkbox" checked={checked} disabled={disabled} oninput={changed} />{label}</label>
+    <label lwc:else>{label}<input type="search" disabled={disabled} value={value} placeholder={placeholder} oninput={changed} /></label>
+</template>

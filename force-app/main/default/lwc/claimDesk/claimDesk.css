@@ -1,0 +1,120 @@
+:host {
+    display: block;
+    --ink: #152e47;
+    --accent: #075e5d;
+    --line: #d7e1e8;
+    --light: #eef7f6;
+    --muted: #52657a;
+}
+.desk {
+    color: var(--ink);
+    background: #f5f8fa;
+    border: 1px solid var(--line);
+    border-radius: 1rem;
+    font-size: .91rem;
+    line-height: 1.5;
+    padding: clamp(.65rem, 2vw, 1.5rem);
+}
+.masthead, .tools, .row, .pager, .filters {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .55rem;
+    flex-wrap: wrap;
+}
+.masthead { margin: 0 .15rem 1rem; }
+.masthead p, .subtle, dt, .pager { font-size: .8rem; color: var(--muted); }
+h1, h2, h3, .reference, dd, button { font-weight: 650; }
+h1 { font-size: 1.65rem; letter-spacing: -.035em; }
+h2 { font-size: 1.2rem; }
+h3 { font-size: 1rem; margin-bottom: .7rem; }
+.workspace {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+    align-items: start;
+    gap: 1rem;
+}
+.queue, .detail {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: .75rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.tools, .filters, .pager, .detail { padding: 1rem; }
+.tools { align-items: flex-end; }
+.tools lightning-input:first-child { flex: 1 1 13rem; }
+.tools lightning-input:last-child { padding-bottom: .4rem; }
+.filters { justify-content: flex-start; padding-top: 0; gap: .35rem; }
+button {
+    background: white;
+    border: 1px solid transparent;
+    color: var(--ink);
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    min-height: 2rem;
+    border-radius: .45rem;
+    padding: .38rem .8rem;
+}
+button:focus-visible, h2:focus-visible {
+    outline: 3px solid #1378c0;
+    outline-offset: 2px;
+}
+button:disabled { cursor: default; opacity: .55; }
+.secondary, .filter { border-color: var(--line); font-size: .82rem; }
+.filter { border-radius: 2rem; padding: .25rem .6rem; font-size: .77rem; }
+.filter span { margin-left: .25rem; font-variant-numeric: tabular-nums; }
+.secondary:hover:enabled, .filter:hover:enabled { border-color: var(--accent); }
+.primary, .filter[aria-pressed='true'] { background: var(--accent); color: white; }
+.primary { margin-top: .9rem; min-height: 2.4rem; padding-inline: 1.4rem; }
+.primary:hover:enabled { background: #004342; }
+.claims, .history ol { margin: 0; padding: 0; list-style: none; }
+.claims li, .pager, .editor, .history { border-top: 1px solid var(--line); }
+.ticket {
+    width: 100%;
+    display: block;
+    border-radius: 0;
+    padding: .8rem 1rem;
+    text-align: left;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+.ticket .row + .row { margin-top: .2rem; }
+.ticket[aria-pressed='true'] {
+    box-shadow: inset 4px 0 var(--accent);
+    background: var(--light);
+}
+.ticket:hover:enabled { background: #f1f6fc; }
+.ticket:focus-visible { outline-offset: -3px; }
+.reference, .member { overflow-wrap: anywhere; min-width: 0; }
+.urgent, .draft { color: #98420b; margin-right: .65rem; font-weight: 600; }
+.draft { color: var(--accent); }
+.badge {
+    font-weight: 650;
+    font-size: .75rem;
+    border-radius: 1rem;
+    padding: .15rem .65rem;
+    background: #e9eff7;
+    color: #364b68;
+}
+.badge[data-state='In Review'] { background: #e1effe; color: #114a8a; }
+.badge[data-state='Needs Information'] { background: #fff2d4; color: #7c4204; }
+.badge[data-state='Resolved'] { background: #dbf2e7; color: #155f40; }
+dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: .8rem;
+    margin: 1.1rem 0;
+}
+dd { margin: .12rem 0 0; }
+.editor, .history { padding-top: 1rem; }
+lightning-combobox { display: block; margin-bottom: .7rem; }
+.history { margin-top: 1.2rem; }
+.history ol { max-height: 25rem; overflow-y: auto; }
+.history li { border-left: 2px solid #a1c9c7; padding-left: .9rem; margin: 1rem 0; }
+.note { white-space: pre-wrap; margin-top: .4rem; }
+.empty { padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
+.error, .success { padding: .65rem .85rem; margin: .8rem 0; border-radius: .4rem; }
+.error { background: #fcecec; color: #8e2222; }
+.success { background: #ddf4e9; color: #17553e; }

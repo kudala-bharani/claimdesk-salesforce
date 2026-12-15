@@ -1,0 +1,17 @@
+label { display: block; color: #334f63; font-size: .81rem; font-weight: 600; }
+input, select, textarea {
+    box-sizing: border-box;
+    display: block;
+    border: 1px solid #a3b6c1;
+    margin-top: .25rem;
+    background: #fff;
+    border-radius: .38rem;
+    padding: .55rem .65rem;
+    width: 100%;
+    font: 400 .9rem/1.4 system-ui, sans-serif;
+    color: #152e47;
+    accent-color: #075e5d;
+}
+input[type="checkbox"] { display: inline; width: 1rem; height: 1rem; margin: 0 .35rem 0 0; vertical-align: middle; }
+textarea { resize: vertical; min-height: 5rem; }
+input:focus, select:focus, textarea:focus { outline: 2px solid #1378c0; }

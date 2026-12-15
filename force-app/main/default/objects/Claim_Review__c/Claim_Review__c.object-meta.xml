@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>One status change. Read access follows the parent claim.</description>
+    <enableReports>true</enableReports>
+    <externalSharingModel>ControlledByParent</externalSharingModel>
+    <label>Claim Review</label>
+    <nameField>
+        <displayFormat>REV-{000000}</displayFormat>
+        <label>Claim Review Number</label>
+        <type>AutoNumber</type>
+    </nameField>
+    <pluralLabel>Claim Reviews</pluralLabel>
+    <sharingModel>ControlledByParent</sharingModel>
+</CustomObject>

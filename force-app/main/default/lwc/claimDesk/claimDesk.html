@@ -1,0 +1,141 @@
+<template>
+    <section class="desk" aria-label="ClaimDesk">
+        <header class="masthead">
+            <div>
+                <h1>ClaimDesk</h1>
+                <p>Review queue · Up to 200 recent claims, ordered by due date</p>
+            </div>
+            <button type="button" class="secondary" data-action="refresh" onclick={refresh} disabled={busy}>
+                <template lwc:if={loading}>Refreshing…</template>
+                <template lwc:else>Refresh</template>
+            </button>
+        </header>
+        <p lwc:if={listError} role="alert" class="error">{listError}</p>
+        <div role="status" aria-live="polite" aria-atomic="true">
+            <p lwc:if={announcement} class="success">{announcement}</p>
+        </div>
+        <div class="workspace">
+            <section class="queue" aria-label="Claim worklist">
+                <div class="tools">
+                    <lightning-input name="search" type="search" label="Find claims" value={search}
+                        placeholder="Reference, member, provider or service" onchange={handleSearch}
+                        disabled={busy}></lightning-input>
+                    <lightning-input name="priority" type="checkbox" label="High priority only"
+                        checked={highOnly} onchange={handlePriority} disabled={busy}></lightning-input>
+                </div>
+                <div class="filters" role="group" aria-label="Filter by status">
+                    <template for:each={filters} for:item="filter">
+                        <button type="button" key={filter.label} class="filter" data-status={filter.label}
+                            aria-pressed={filter.active} onclick={handleFilter} disabled={busy}>
+                            {filter.label} <span>{filter.count}</span>
+                        </button>
+                    </template>
+                </div>
+                <template lwc:if={hasRows}>
+                    <ul class="claims">
+                        <template for:each={rows} for:item="row">
+                            <li key={row.Id}>
+                                <button type="button" class="ticket" data-claim={row.Id}
+                                    aria-pressed={row.active} onclick={handleSelection} disabled={busy}>
+                                    <span class="row">
+                                        <span class="reference">{row.Reference__c}</span>
+                                        <span class="badge" data-state={row.Status__c}>{row.Status__c}</span>
+                                    </span>
+                                    <span class="row">
+                                        <span class="member">{row.Member__c}</span>
+                                        <lightning-formatted-number value={row.Amount__c}
+                                            format-style="currency"></lightning-formatted-number>
+                                    </span>
+                                    <span class="row subtle">
+                                        <span>
+                                            <span lwc:if={row.high} class="urgent">High priority</span>
+                                            <span lwc:if={row.hasDraft} class="draft">Draft</span>
+                                        </span>
+                                        <span lwc:if={row.Review_Due__c}>
+                                            Due <lightning-formatted-date-time value={row.Review_Due__c}
+                                                time-zone="UTC" month="short" day="numeric" year="numeric">
+                                            </lightning-formatted-date-time>
+                                        </span>
+                                    </span>
+                                </button>
+                            </li>
+                        </template>
+                    </ul>
+                    <div class="pager">
+                        <button type="button" class="secondary" data-step="-1" onclick={handlePage}
+                            disabled={firstPage}>Previous</button>
+                        <span aria-live="polite">Page {page} of {pageCount}</span>
+                        <button type="button" class="secondary" data-step="1" onclick={handlePage}
+                            disabled={lastPage}>Next</button>
+                    </div>
+                </template>
+                <p lwc:else class="empty" role="status">{emptyMessage}</p>
+            </section>
+            <section class="detail" aria-label="Claim review">
+                <template lwc:if={selected}>
+                    <div class="row">
+                        <h2 lwc:ref="detailTitle" tabindex="-1">{selected.Reference__c}</h2>
+                        <span class="badge" data-state={selected.Status__c}>{selected.Status__c}</span>
+                    </div>
+                    <dl>
+                        <div><dt>Member</dt><dd>{selected.Member__c}</dd></div>
+                        <div><dt>Provider</dt><dd>{selected.Provider__c}</dd></div>
+                        <div><dt>Service</dt><dd>{selected.Service__c}</dd></div>
+                        <div><dt>Submitted amount</dt><dd>
+                            <lightning-formatted-number value={selected.Amount__c}
+                                format-style="currency"></lightning-formatted-number>
+                        </dd></div>
+                        <div><dt>Priority</dt><dd>{selected.Priority__c}</dd></div>
+                        <div><dt>Review due</dt><dd>
+                            <lightning-formatted-date-time lwc:if={selected.Review_Due__c}
+                                value={selected.Review_Due__c} time-zone="UTC" month="short"
+                                day="numeric" year="numeric"></lightning-formatted-date-time>
+                            <span lwc:else>No date set</span>
+                        </dd></div>
+                    </dl>
+                    <div class="editor">
+                        <h3>Record a review</h3>
+                        <lightning-combobox name="status" label="Next status" placeholder="Choose a status"
+                            options={choices} value={draft.next} onchange={handleStatus}
+                            disabled={busy} required></lightning-combobox>
+                        <lightning-textarea name="note" label="Review note" value={draft.note} required
+                            maxlength="500" onchange={handleNote} disabled={busy}
+                            placeholder="Explain the reason for this change"></lightning-textarea>
+                        <div class="row subtle">
+                            <span>10–500 characters · Drafts stay in this tab</span>
+                            <span>{noteLength}/500</span>
+                        </div>
+                        <p lwc:if={draft.error} role="alert" class="error">{draft.error}</p>
+                        <button type="button" class="primary" data-action="save" onclick={save}
+                            disabled={cannotSave}>{actionLabel}</button>
+                    </div>
+                    <section class="history" aria-label="Review history">
+                        <h3>Review history</h3>
+                        <p lwc:if={loadingHistory} role="status" class="subtle">Loading history…</p>
+                        <div lwc:elseif={historyError}>
+                            <p class="error" role="alert">{historyError}</p>
+                            <button type="button" class="secondary" data-action="retry"
+                                onclick={loadHistory} disabled={busy}>Retry history</button>
+                        </div>
+                        <ol lwc:elseif={hasHistory}>
+                            <template for:each={history} for:item="entry">
+                                <li key={entry.Id}>
+                                    <strong>{entry.From_Status__c} → {entry.To_Status__c}</strong>
+                                    <p class="subtle">
+                                        <span lwc:if={entry.CreatedBy}>{entry.CreatedBy.Name} · </span>
+                                        <lightning-formatted-date-time value={entry.CreatedDate} year="numeric"
+                                            month="short" day="numeric" hour="2-digit"
+                                            minute="2-digit"></lightning-formatted-date-time>
+                                    </p>
+                                    <p class="note">{entry.Note__c}</p>
+                                </li>
+                            </template>
+                        </ol>
+                        <p lwc:else class="subtle">No reviews recorded yet.</p>
+                    </section>
+                </template>
+                <p lwc:else class="empty">Select a claim to see its details and review history.</p>
+            </section>
+        </div>
+    </section>
+</template>

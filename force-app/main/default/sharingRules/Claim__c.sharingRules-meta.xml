@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <sharingCriteriaRules>
+        <fullName>ClaimDesk_High_Priority</fullName>
+        <accessLevel>Edit</accessLevel>
+        <label>ClaimDesk High Priority</label>
+        <sharedTo>
+            <group>ClaimDesk_Escalations</group>
+        </sharedTo>
+        <criteriaItems>
+            <field>Priority__c</field>
+            <operation>equals</operation>
+            <value>High</value>
+        </criteriaItems>
+    </sharingCriteriaRules>
+</SharingRules>

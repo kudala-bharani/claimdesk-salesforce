@@ -1,0 +1,34 @@
+name: ClaimDesk checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SF_DISABLE_TELEMETRY: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-fund --no-audit
+      - name: Check Apex syntax, metadata contracts and partner client
+        run: npm run check
+      - name: Run Lightning component tests
+        run: npm test
+      - name: Rebuild and verify the downloadable preview
+        run: npm run preview && python3 scripts/package-preview.py --check
+      - name: Convert Salesforce DX source without an org
+        run: |
+          npm install -g @salesforce/cli@2.161.16 --no-fund --no-audit
+          sf project convert source --root-dir force-app --output-dir "$RUNNER_TEMP/mdapi"
+          test -s "$RUNNER_TEMP/mdapi/package.xml"

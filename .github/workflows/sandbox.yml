@@ -1,0 +1,53 @@
+name: Validate or deploy to a development org
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        description: Choose a dry run or a real deployment to the configured development org
+        options: [validate, deploy]
+        default: validate
+        required: true
+permissions:
+  contents: read
+jobs:
+  salesforce:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: salesforce-development
+    env:
+      SF_DISABLE_TELEMETRY: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-fund --no-audit && npm run check && npm test
+      - run: npm install -g @salesforce/cli@2.161.16 --no-fund --no-audit
+      - name: Connect to the designated development org
+        shell: bash
+        env:
+          AUTH_URL: ${{ secrets.SF_DEV_AUTH_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$AUTH_URL" ]]; then echo 'Configure SF_DEV_AUTH_URL in the protected environment first.'; exit 1; fi
+          printf '%s\n' "$AUTH_URL" | sf org login sfdx-url --sfdx-url-stdin --alias claimdesk > /dev/null
+      - name: Reject production orgs and run Apex tests
+        env:
+          MODE: ${{ inputs.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sf data query --target-org claimdesk --query "SELECT IsSandbox, OrganizationType FROM Organization" --json |
+            jq -e '.result.records | length == 1 and (.[0].IsSandbox == true or .[0].OrganizationType == "Developer Edition")' >/dev/null
+          flags=(--dry-run)
+          if [[ "$MODE" == "deploy" ]]; then flags=(); fi
+          sf project deploy start --source-dir force-app --target-org claimdesk --wait 20 \
+            --test-level RunSpecifiedTests --tests ClaimDeskControllerTest --tests ClaimDeskRestTest "${flags[@]}"
+      - name: Clear local authorization
+        if: always()
+        run: sf org logout --target-org claimdesk --no-prompt >/dev/null 2>&1 || true

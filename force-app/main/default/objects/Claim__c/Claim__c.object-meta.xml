@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>A synthetic claim and its current position in the review workflow.</description>
+    <enableReports>true</enableReports>
+    <externalSharingModel>Private</externalSharingModel>
+    <label>Claim</label>
+    <nameField>
+        <displayFormat>CLM-{000000}</displayFormat>
+        <label>Claim Number</label>
+        <type>AutoNumber</type>
+    </nameField>
+    <pluralLabel>Claims</pluralLabel>
+    <sharingModel>Private</sharingModel>
+</CustomObject>
