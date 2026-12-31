@@ -1,19 +1,38 @@
 # ClaimDesk for Salesforce
 
-[**Open the interactive demo**](https://kudala-bharani.github.io/claimdesk-salesforce/) · [Offline copy](https://github.com/kudala-bharani/claimdesk-salesforce/raw/refs/heads/main/docs/ClaimDesk_Preview.zip) · [Salesforce setup](docs/setup.md) · [Partner API](docs/api.md) · [Test runs](https://github.com/kudala-bharani/claimdesk-salesforce/actions/workflows/checks.yml)
+**Two reviewers open the same claim. One saves first.** ClaimDesk shows the other reviewer what changed and keeps their draft so they can finish the review without overwriting a teammate’s decision.
 
-An insurance reviewer can find the oldest overdue claim, check a sample policy and record a decision. If a second reviewer saves first, ClaimDesk keeps the original draft and asks the reviewer to reconcile the change. An external partner can also submit a claim or check its status through Apex REST.
+[**Try the interactive demo**](https://kudala-bharani.github.io/claimdesk-salesforce/) · [Download the offline demo](https://github.com/kudala-bharani/claimdesk-salesforce/raw/refs/heads/main/docs/ClaimDesk_Preview.zip) · [Set up Salesforce](docs/setup.md) · [Partner API](docs/api.md)
 
-[![ClaimDesk worklist showing overdue claims and a sample policy response](docs/worklist.png)](https://kudala-bharani.github.io/claimdesk-salesforce/)
+[![An overdue claim moves into review. A second reviewer changes it, the pending note survives, and the reviewer resolves the claim after refreshing.](docs/preview.webp)](https://kudala-bharani.github.io/claimdesk-salesforce/)
 
-## Try it in a minute
+[Full worklist screenshot](docs/worklist.png) · [Test runs](https://github.com/kudala-bharani/claimdesk-salesforce/actions/workflows/checks.yml)
 
-The browser demo runs the actual Lightning Web Component with adapted controls, a simulated Apex service and 12 synthetic claims. It starts with two overdue cases. No sign-in is required. Use fictional notes only. Changes stay in memory until you reload or reset.
+## Try the two-reviewer case
 
-1. **Check a policy.** Open CD-DEMO-1001 and run the policy check. The hosted demo fetches a [public JSON snapshot](https://kudala-bharani.github.io/claimdesk-salesforce/policies/DEMO-1001.json). Try CD-DEMO-1003 for an expired policy or CD-DEMO-1006 for a missing policy. Policy status never decides a claim.
-2. **Test the queue.** On CD-DEMO-1001, choose **In Review** and type “Checking the submitted documents”. Go to the next page, refresh and return. The note should still be there. Save and check the history.
-3. **Simulate two reviewers.** Choose **Resolved**, enter a new note and check **Simulate a conflict on next save**. Save, then refresh. Read the second reviewer's decision before choosing a new status. The pending note survives.
-4. **Check the totals.** Resolve an overdue claim from In Review. Open and overdue counts fall and the resolved count rises. The totals reflect all visible claims, independent of queue filters. The Escalated only filter includes historical escalations, even after resolution.
+The browser demo runs the Lightning Web Component with adapted controls, simulated Apex and 12 fictional claims. No sign-in is required. Use fictional notes only. Reload or reset to discard changes.
+
+1. Open **CD-DEMO-1001**, one of two overdue claims. Select **In Review**, type `Checking the submitted documents.` and save. Check the review history.
+2. Select **Resolved** and enter `Reviewed the complete attachment.` Check **Simulate a conflict on next save** and save again.
+3. **Refresh** the worklist. The claim has changed, but your note is still there. Read the new entry in the history, choose **In Review** and save. You can now resolve the claim with a fresh note. The open and overdue counts both drop by one.
+
+You can also switch pages before saving a draft or run **Verify policy** on [CD-DEMO-1001](https://kudala-bharani.github.io/claimdesk-salesforce/policies/DEMO-1001.json). Try CD-DEMO-1003 for an expired policy and CD-DEMO-1006 for a missing one. A policy lookup never decides a claim. The dashboard counts all visible claims, even when you filter the queue. **Escalated only** includes historical escalations after resolution.
+
+## How a review reaches Salesforce
+
+An external partner can submit a claim, check its status or send a review through Apex REST. Both the worklist and the partner API use the same [Apex transition method](force-app/main/default/classes/ClaimDeskController.cls) for reviews.
+
+```mermaid
+flowchart TD
+  UI["Lightning worklist"] --> Check["Lock claim and compare versions"]
+  API["Partner via Apex REST"] --> Check
+  Check -->|Match| Rules["Validate status and note"]
+  Check -->|Conflict| Return["Reject stale review"]
+  Rules -->|Valid| Save["Update claim and append review history"]
+  Return --> Retry["Refresh and reconcile the draft"]
+```
+
+The lock lasts only for the save. Reviewers can work in parallel, and the version check catches edits made while they were typing. The tradeoff is a manual decision when two people disagree. The worklist keeps the note available for that decision.
 
 ## Design decisions
 
